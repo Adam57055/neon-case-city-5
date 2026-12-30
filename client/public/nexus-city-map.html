@@ -1,0 +1,1667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEXUS // Cyberpunk Client City Map</title>
+
+  <!-- Google Fonts: Roboto Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@300;400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    :root {
+      --bg-sky: #030411;
+      --panel-bg: rgba(7, 9, 24, 0.82);
+      --electric-blue: #00d4ff;
+      --neon-magenta: #ff007f;
+      --neon-purple: #b026ff;
+      --crimson: #ff2a4b;
+      --amber: #ff9d2e;
+      --text-main: #eef3ff;
+      --text-muted: #8a95b5;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Roboto Mono', monospace;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-sky);
+      color: var(--text-main);
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    /* Atmospheric vignette + subtle horizontal scanlines */
+    .atmosphere-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background:
+        radial-gradient(circle at 50% 42%, transparent 42%, rgba(3, 4, 17, 0.72) 100%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(0, 212, 255, 0.015) 0px,
+          rgba(0, 212, 255, 0.015) 1px,
+          transparent 1px,
+          transparent 3px
+        );
+    }
+
+    /* Glassmorphic HUD Panel */
+    .hud-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(0, 212, 255, 0.18);
+      box-shadow:
+        0 14px 36px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* Animated Dropdowns */
+    .dropdown-wrapper {
+      position: relative;
+    }
+
+    .dropdown-trigger {
+      position: relative;
+      overflow: hidden;
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .dropdown-trigger::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(0, 212, 255, 0.22), rgba(255, 0, 127, 0.18), transparent);
+      transform: translateX(-100%);
+      transition: transform 0.55s ease;
+    }
+
+    .dropdown-trigger:hover::before,
+    .dropdown-wrapper.open .dropdown-trigger::before {
+      transform: translateX(100%);
+    }
+
+    .dropdown-trigger:hover,
+    .dropdown-wrapper.open .dropdown-trigger {
+      border-color: rgba(0, 212, 255, 0.65);
+      box-shadow: 0 0 18px rgba(0, 212, 255, 0.25), 0 0 8px rgba(176, 38, 255, 0.2);
+      color: #ffffff;
+    }
+
+    .dropdown-menu {
+      position: absolute;
+      top: calc(100% + 10px);
+      left: 0;
+      background: rgba(5, 7, 22, 0.95);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(0, 212, 255, 0.32);
+      border-radius: 12px;
+      box-shadow:
+        0 22px 55px rgba(0, 0, 0, 0.85),
+        0 0 24px rgba(0, 212, 255, 0.14);
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(-10px) scale(0.96);
+      transform-origin: top left;
+      transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s;
+      z-index: 60;
+      overflow: hidden;
+    }
+
+    .dropdown-menu.align-right {
+      left: auto;
+      right: 0;
+      transform-origin: top right;
+    }
+
+    .dropdown-wrapper.open .dropdown-menu {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0) scale(1);
+    }
+
+    .dropdown-menu::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--electric-blue), var(--neon-magenta), transparent);
+      transition: left 0.6s ease;
+    }
+
+    .dropdown-wrapper.open .dropdown-menu::before {
+      left: 100%;
+    }
+
+    .dropdown-item {
+      opacity: 0;
+      transform: translateX(-8px);
+      transition: opacity 0.2s ease, transform 0.24s ease, background 0.15s ease, border-color 0.15s ease;
+      border-left: 2px solid transparent;
+    }
+
+    .dropdown-wrapper.open .dropdown-item {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .dropdown-item:hover {
+      background: linear-gradient(90deg, rgba(0, 212, 255, 0.12), rgba(176, 38, 255, 0.06));
+      border-left-color: var(--electric-blue);
+    }
+
+    .dropdown-chevron {
+      transition: transform 0.25s ease;
+    }
+    .dropdown-wrapper.open .dropdown-chevron {
+      transform: rotate(180deg);
+    }
+
+    /* Projected Holographic Tower Labels */
+    .tower-label {
+      position: fixed;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      cursor: pointer;
+      z-index: 12;
+      transition: opacity 0.2s ease;
+      user-select: none;
+    }
+    .tower-label:hover .label-pill {
+      transform: translateY(-2px) scale(1.04);
+      background: rgba(8, 12, 32, 0.96);
+    }
+    .label-pill {
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: rgba(5, 7, 22, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(0, 212, 255, 0.3);
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+      transition: all 0.2s ease;
+    }
+
+    /* Custom Scrollbars */
+    .custom-scroll::-webkit-scrollbar { width: 5px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.02); }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, rgba(0, 212, 255, 0.45), rgba(176, 38, 255, 0.45));
+      border-radius: 9999px;
+    }
+
+    /* Slide-in Client Drill-Down Drawer */
+    .drawer-panel {
+      transform: translateX(108%);
+      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .drawer-panel.open {
+      transform: translateX(0);
+    }
+
+    /* Hover Tooltip */
+    #skyline-tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 50;
+      opacity: 0;
+      transform: translate(14px, -50%) scale(0.95);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+    #skyline-tooltip.visible {
+      opacity: 1;
+      transform: translate(14px, -50%) scale(1);
+    }
+
+    /* Animations */
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.4; }
+    }
+    .pulse-dot { animation: pulseDot 1.7s infinite ease-in-out; }
+
+    @keyframes syncFlash {
+      0% { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.85); }
+      100% { box-shadow: 0 0 0 12px rgba(0, 212, 255, 0); }
+    }
+    .sync-flash { animation: syncFlash 0.65s ease-out; }
+
+    .modal-backdrop {
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+    }
+  </style>
+
+<style id="nexus-embed-overrides">
+  html, body { width:100%; height:100%; min-height:100%; overflow:hidden; }
+  #canvas-container { position:fixed; inset:0; width:100%; height:100%; }
+  .atmosphere-overlay { position:fixed; inset:0; }
+  header { z-index:40; }
+</style>
+
+</head>
+<body>
+  <!-- 3D Scene Container -->
+  <div id="canvas-container"></div>
+  <div class="atmosphere-overlay"></div>
+
+  <!-- Projected Holographic Client Tower Labels -->
+  <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+  <!-- Hover Tooltip -->
+  <div id="skyline-tooltip" class="hud-panel rounded-lg px-3.5 py-2.5 min-w-[225px] border border-[#00d4ff]/45">
+    <div class="flex items-center justify-between gap-3 mb-1">
+      <span id="tt-case-id" class="text-[10px] font-semibold tracking-wider text-[#00d4ff]">CASE-001</span>
+      <span id="tt-priority" class="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase">CRITICAL</span>
+    </div>
+    <div id="tt-client" class="text-xs font-bold text-white truncate">Aether Systems</div>
+    <div id="tt-case-title" class="text-[10px] text-[#8a95b5] truncate mt-0.5">Threat Mitigation</div>
+    <div class="flex items-center justify-between mt-2 pt-1.5 border-t border-white/10 text-[9px] text-[#8a95b5]">
+      <span id="tt-industry" class="text-[#ff007f]">Cloud Security</span>
+      <span>CLICK TO INSPECT ↵</span>
+    </div>
+  </div>
+
+  <!-- TOP GLASSMORPHIC HUD BAR -->
+  <header class="fixed top-0 left-0 right-0 z-40 p-3 md:p-4 pointer-events-none">
+    <div class="flex flex-wrap items-center justify-between gap-2.5 pointer-events-auto">
+      
+      <!-- Brand + Breadcrumbs -->
+      <div class="hud-panel rounded-xl px-3.5 py-2 flex items-center gap-3">
+        <button id="btn-home" title="Return to City Skyline" class="flex items-center gap-2 group">
+          <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-[#00d4ff]/20 to-[#ff007f]/20 border border-[#00d4ff]/50 flex items-center justify-center group-hover:border-[#ff007f] transition">
+            <svg class="w-4 h-4 text-[#00d4ff]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l5-3v17M10 21V9l4-2v14M14 21V4l5 3v14" />
+            </svg>
+          </div>
+          <div class="text-left hidden sm:block">
+            <div class="text-xs font-bold tracking-widest text-white leading-none">
+              NEXUS<span class="text-[#00d4ff]">.SKY</span>
+            </div>
+            <div class="text-[9px] text-[#8a95b5] tracking-wider mt-0.5">CLIENT CITY 3D</div>
+          </div>
+        </button>
+
+        <div class="h-5 w-px bg-white/10"></div>
+
+        <button id="btn-back" class="hidden items-center gap-1 text-[10px] px-2 py-1 rounded bg-[#00d4ff]/10 hover:bg-[#00d4ff]/20 text-[#00d4ff] border border-[#00d4ff]/40 transition">
+          ← SKYLINE
+        </button>
+
+        <nav id="breadcrumbs" class="flex items-center gap-1.5 text-[11px] text-[#8a95b5] flex-wrap">
+          <button onclick="navigateHome()" class="text-[#00d4ff] font-semibold hover:underline">City Skyline</button>
+        </nav>
+      </div>
+
+      <!-- Animated Dropdown Menus -->
+      <div class="flex flex-wrap items-center gap-2">
+        
+        <!-- 1. Client Directory Dropdown -->
+        <div class="dropdown-wrapper" id="dd-clients">
+          <button class="dropdown-trigger hud-panel rounded-xl px-3 py-2 flex items-center gap-2 text-[11px] font-medium text-[#eef3ff]">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#00d4ff] shadow-[0_0_8px_#00d4ff]"></span>
+            <span>Client Directory (10)</span>
+            <svg class="dropdown-chevron w-3.5 h-3.5 text-[#8a95b5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          <div class="dropdown-menu w-80 py-1.5">
+            <div class="px-3 py-1.5 border-b border-white/10">
+              <input
+                type="text"
+                id="client-search-input"
+                placeholder="Search client building or case..."
+                class="w-full bg-black/50 border border-white/10 focus:border-[#00d4ff]/60 rounded-md px-2.5 py-1.5 text-[11px] text-white placeholder-[#8a95b5] outline-none"
+              />
+            </div>
+            <div id="dd-clients-list" class="max-h-[55vh] overflow-y-auto custom-scroll py-1"></div>
+          </div>
+        </div>
+
+        <!-- 2. Priority Filter Dropdown -->
+        <div class="dropdown-wrapper" id="dd-priority">
+          <button class="dropdown-trigger hud-panel rounded-xl px-3 py-2 flex items-center gap-2 text-[11px] font-medium text-[#eef3ff]">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#ff007f] shadow-[0_0_8px_#ff007f]"></span>
+            <span id="priority-filter-label">Priority: All</span>
+            <svg class="dropdown-chevron w-3.5 h-3.5 text-[#8a95b5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          <div class="dropdown-menu w-52 py-1.5 align-right" id="dd-priority-menu">
+            <button data-priority="ALL" class="dropdown-item w-full text-left px-3.5 py-2 text-[11px] flex items-center justify-between text-white">
+              <span>All Priorities</span>
+              <span class="text-[10px] text-[#8a95b5]" id="count-all">0</span>
+            </button>
+            <button data-priority="Critical" class="dropdown-item w-full text-left px-3.5 py-2 text-[11px] flex items-center justify-between text-[#ff2a4b]">
+              <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#ff2a4b]"></span>Critical</span>
+              <span class="text-[10px] text-[#8a95b5]" id="count-critical">0</span>
+            </button>
+            <button data-priority="High" class="dropdown-item w-full text-left px-3.5 py-2 text-[11px] flex items-center justify-between text-[#b026ff]">
+              <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#b026ff]"></span>High</span>
+              <span class="text-[10px] text-[#8a95b5]" id="count-high">0</span>
+            </button>
+            <button data-priority="Standard" class="dropdown-item w-full text-left px-3.5 py-2 text-[11px] flex items-center justify-between text-[#00d4ff]">
+              <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-[#00d4ff]"></span>Standard</span>
+              <span class="text-[10px] text-[#8a95b5]" id="count-standard">0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. DB Status / Demo Mode Dropdown -->
+        <div class="dropdown-wrapper" id="dd-db">
+          <button id="db-trigger-btn" class="dropdown-trigger hud-panel rounded-xl px-3 py-2 flex items-center gap-2 text-[11px] font-medium text-[#eef3ff]">
+            <span id="db-dot" class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot"></span>
+            <span class="hidden sm:inline">Demo DB</span>
+            <svg class="dropdown-chevron w-3.5 h-3.5 text-[#8a95b5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          <div class="dropdown-menu w-64 py-2.5 px-3 align-right">
+            <div class="text-[10px] uppercase tracking-wider text-[#8a95b5] mb-2">Supabase PostgreSQL</div>
+            <div class="rounded-lg bg-black/45 border border-emerald-500/30 p-2.5 mb-2.5">
+              <div class="flex items-center justify-between text-[11px] mb-1">
+                <span class="text-emerald-400 font-semibold">● LIVE SIMULATED</span>
+                <span class="text-[9px] text-[#8a95b5]" id="db-latency">21ms</span>
+              </div>
+              <div class="text-[10px] text-[#8a95b5]">Last sync: <span id="db-last-sync" class="text-white">--:--:--</span></div>
+            </div>
+            <button id="btn-open-supabase-modal" class="w-full py-1.5 px-2.5 rounded-lg bg-[#00d4ff]/15 hover:bg-[#00d4ff]/25 border border-[#00d4ff]/45 text-[#00d4ff] text-[10px] font-semibold tracking-wider transition">
+              CONNECT SUPABASE URL / KEY
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- BOTTOM-LEFT LEGEND -->
+  <div class="fixed bottom-4 left-4 z-30 pointer-events-none">
+    <div class="hud-panel rounded-xl px-3.5 py-2.5 pointer-events-auto">
+      <div class="flex items-center gap-4 text-[10px]">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[#ff2a4b] shadow-[0_0_8px_#ff2a4b]"></span>
+          <span>Critical</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[#b026ff] shadow-[0_0_8px_#b026ff]"></span>
+          <span>High</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[#00d4ff] shadow-[0_0_8px_#00d4ff]"></span>
+          <span>Standard</span>
+        </div>
+      </div>
+      <div class="mt-2 pt-1.5 border-t border-white/10 text-[9px] text-[#8a95b5]">
+        DRAG: ORBIT · SCROLL: ZOOM · RIGHT-DRAG: PAN
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM-RIGHT CONTROLS -->
+  <div class="fixed bottom-4 right-4 z-30 flex items-center gap-2">
+    <button id="btn-toggle-labels" class="hud-panel rounded-lg px-3 py-2 text-[10px] text-[#eef3ff] hover:text-[#00d4ff] transition">
+      LABELS: ON
+    </button>
+    <button id="btn-toggle-orbit" class="hud-panel rounded-lg px-3 py-2 text-[10px] text-[#eef3ff] hover:text-[#00d4ff] transition">
+      AUTO-SPIN: OFF
+    </button>
+  </div>
+
+  <!-- RIGHT SLIDE-IN CLIENT DRILL-DOWN DRAWER -->
+  <aside id="case-drawer" class="drawer-panel fixed top-0 right-0 bottom-0 w-full sm:w-[445px] z-50 hud-panel border-l border-[#00d4ff]/30 flex flex-col">
+    <!-- Header -->
+    <div class="px-5 py-4 border-b border-white/10 flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 mb-1 flex-wrap">
+          <span id="dr-case-id" class="text-[10px] font-semibold tracking-widest text-[#00d4ff]">CASE-000</span>
+          <span id="dr-priority" class="text-[9px] px-2 py-0.5 rounded font-bold uppercase tracking-wider">CRITICAL</span>
+          <span id="dr-status" class="text-[9px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold uppercase">ACTIVE</span>
+        </div>
+        <h2 id="dr-client-name" class="text-base font-bold text-white leading-tight truncate">Client Building</h2>
+        <div id="dr-case-title" class="text-[11px] text-[#ff007f] mt-0.5 truncate">Active Case Title</div>
+      </div>
+      <button id="btn-close-drawer" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-[#ff2a4b]/25 border border-white/10 hover:border-[#ff2a4b]/50 flex items-center justify-center text-[#8a95b5] hover:text-white transition shrink-0">
+        ✕
+      </button>
+    </div>
+
+    <!-- Body -->
+    <div class="flex-1 overflow-y-auto custom-scroll p-5 space-y-5">
+      <!-- Tailored Case Visualization -->
+      <div class="rounded-xl bg-[#040615]/90 border border-[#00d4ff]/20 p-3.5">
+        <div class="flex items-center justify-between mb-2.5">
+          <span id="dr-viz-title" class="text-[10px] font-semibold uppercase tracking-widest text-[#00d4ff]">VISUALIZATION</span>
+          <span class="text-[9px] text-[#8a95b5]">LIVE TELEMETRY</span>
+        </div>
+        <div id="dr-viz-container" class="w-full h-[185px] flex items-center justify-center relative overflow-hidden rounded-lg bg-[#070a1c] border border-white/5"></div>
+      </div>
+
+      <!-- Client Metadata Grid -->
+      <div class="grid grid-cols-2 gap-2.5 text-[11px]">
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Industry</div>
+          <div id="dr-industry" class="text-white font-medium">--</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Assigned Engineer</div>
+          <div id="dr-engineer" class="text-white font-medium">--</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">SLA Target</div>
+          <div id="dr-sla" class="text-[#00d4ff] font-medium">--</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Case Type</div>
+          <div id="dr-case-type" class="text-[#b026ff] font-medium">--</div>
+        </div>
+      </div>
+
+      <!-- Case record details -->
+      <div class="grid grid-cols-2 gap-2.5 text-[10px]">
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Client Location</div>
+          <div id="dr-location" class="text-white font-medium">--</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Delivery Team</div>
+          <div id="dr-team" class="text-white font-medium">--</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Opened</div>
+          <div id="dr-opened" class="text-white font-medium">--</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Case Age</div>
+          <div id="dr-age" class="text-white font-medium">--</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.03] border border-white/10 p-2.5 col-span-2">
+          <div class="text-[9px] text-[#8a95b5] uppercase tracking-wider mb-1">Engagement Value</div>
+          <div id="dr-value" class="text-[#00d4ff] font-semibold">--</div>
+        </div>
+      </div>
+
+      <!-- Technical Summary -->
+      <div>
+        <div class="text-[10px] font-semibold uppercase tracking-widest text-[#8a95b5] mb-1.5">Technical Summary</div>
+        <p id="dr-summary" class="text-[11px] leading-relaxed text-[#cfd8f3] bg-white/[0.02] border border-white/5 rounded-lg p-3"></p>
+      </div>
+      <div class="rounded-lg border border-[#b026ff]/25 bg-[#b026ff]/[0.06] p-3">
+        <div class="text-[9px] uppercase tracking-widest text-[#b98cff] mb-1">Next Recommended Action</div>
+        <p id="dr-next-action" class="text-[11px] leading-relaxed text-[#e5d8ff]">--</p>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase tracking-widest text-[#8a95b5] mb-2">Delivery Milestones</div>
+        <div id="dr-milestones" class="space-y-2"></div>
+      </div>
+
+      <!-- Activity Log -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] font-semibold uppercase tracking-widest text-[#8a95b5]">Live Activity Log</span>
+          <span id="dr-updated" class="text-[9px] text-emerald-400">Synced</span>
+        </div>
+        <div id="dr-activity" class="space-y-2.5 border-l border-[#00d4ff]/30 pl-3.5 ml-1"></div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="px-5 py-3 border-t border-white/10 flex items-center gap-2 bg-black/40">
+      <button id="btn-drawer-back" class="flex-1 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-semibold tracking-wider text-white transition">
+        ← SKYLINE
+      </button>
+      <button id="btn-simulate-update" class="flex-1 py-2 rounded-lg bg-gradient-to-r from-[#00d4ff]/20 to-[#ff007f]/20 hover:from-[#00d4ff]/35 hover:to-[#ff007f]/35 border border-[#00d4ff]/55 text-[10px] font-semibold tracking-wider text-white transition">
+        SIMULATE LIVE UPDATE
+      </button>
+    </div>
+  </aside>
+
+  <!-- SUPABASE CONFIG MODAL -->
+  <div id="supabase-modal" class="modal-backdrop fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="hud-panel rounded-2xl w-full max-w-md border border-[#00d4ff]/35 p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-xs font-bold tracking-widest text-white">SUPABASE <span class="text-[#00d4ff]">CONFIG</span></div>
+        <button id="btn-close-modal" class="text-[#8a95b5] hover:text-white text-sm">✕</button>
+      </div>
+      <p class="text-[11px] text-[#8a95b5] leading-relaxed mb-4">
+        Running in <span class="text-emerald-400 font-semibold">Demo Mode</span> with simulated PostgreSQL records. Enter your project credentials to sync live client buildings and activity logs.
+      </p>
+      <div class="space-y-3 mb-4">
+        <div>
+          <label class="block text-[10px] text-[#8a95b5] uppercase tracking-wider mb-1">Project URL</label>
+          <input type="text" placeholder="https://your-project.supabase.co" class="w-full bg-black/50 border border-white/15 focus:border-[#00d4ff] rounded-lg px-3 py-2 text-[11px] text-white outline-none" />
+        </div>
+        <div>
+          <label class="block text-[10px] text-[#8a95b5] uppercase tracking-wider mb-1">Anon Public Key</label>
+          <input type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." class="w-full bg-black/50 border border-white/15 focus:border-[#00d4ff] rounded-lg px-3 py-2 text-[11px] text-white outline-none" />
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2">
+        <button id="btn-cancel-modal" class="px-3.5 py-2 rounded-lg text-[10px] bg-white/5 hover:bg-white/10 text-white border border-white/10 transition">CANCEL</button>
+        <button id="btn-save-supabase" class="px-3.5 py-2 rounded-lg text-[10px] bg-[#00d4ff]/20 hover:bg-[#00d4ff]/30 text-[#00d4ff] border border-[#00d4ff]/50 font-semibold transition">SAVE & KEEP DEMO</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. CLIENT DATA (10 UNIQUE CYBERPUNK BUILDINGS = 10 CLIENTS)
+     *************************************************************************/
+    const CLIENTS = [
+      {
+        id: 'aether-systems',
+        caseId: 'CASE-101',
+        name: 'Aether Systems',
+        industry: 'Cloud Security',
+        caseType: 'Cybersecurity',
+        vizType: 'Threat Map',
+        caseTitle: 'Zero-Trust Edge Containment',
+        priority: 'Critical',
+        status: 'INVESTIGATING',
+        engineer: 'M. Vance',
+        sla: '1h 15m',
+        accent: '#e0f7ff',
+        pos: [-24, 0, -10],
+        summary: 'Anomalous encrypted burst detected against tapered ingress gateway. Automated quarantine active across crown proxy nodes.',
+        updatedAt: '2m ago',
+        activity: [
+          { time: '14:26', actor: 'SIEM Bot', note: 'Flagged 14 anomalous TLS handshakes at edge.' },
+          { time: '14:19', actor: 'M. Vance', note: 'Rotated mTLS certificates on crown cluster.' }
+        ]
+      },
+      {
+        id: 'novacore-financial',
+        caseId: 'CASE-204',
+        name: 'NovaCore Financial',
+        industry: 'FinTech & Banking',
+        caseType: 'Compliance',
+        vizType: 'Compliance Progress',
+        caseTitle: 'SOC 2 & PCI-DSS 4.0 Audit',
+        priority: 'High',
+        status: 'AUDITING',
+        engineer: 'T. Nguyen',
+        sla: '12h 00m',
+        accent: '#00d4ff',
+        pos: [4, 0, -16],
+        summary: 'Continuous automated evidence harvesting across ledger microservices. 94% of cryptographic controls verified.',
+        updatedAt: '5m ago',
+        activity: [
+          { time: '14:22', actor: 'T. Nguyen', note: 'Uploaded HSM key rotation attestations.' },
+          { time: '13:45', actor: 'Audit Bot', note: 'Passed 128/134 automated policy checks.' }
+        ]
+      },
+      {
+        id: 'horizon-dynamics',
+        caseId: 'CASE-309',
+        name: 'Horizon Dynamics',
+        industry: 'Aerospace & Defense',
+        caseType: 'Cloud Migration',
+        vizType: 'Infrastructure Topology',
+        caseTitle: 'Multi-Region Skypark Mesh',
+        priority: 'Standard',
+        status: 'IN PROGRESS',
+        engineer: 'S. Patel',
+        sla: '24h 00m',
+        accent: '#ff007f',
+        pos: [28, 0, -14],
+        summary: 'Triple-tower active-active migration uniting telemetry workloads across encrypted optical interconnects.',
+        updatedAt: '9m ago',
+        activity: [
+          { time: '14:18', actor: 'S. Patel', note: 'Inter-tower replication latency verified at 4ms.' }
+        ]
+      },
+      {
+        id: 'ciphersec-global',
+        caseId: 'CASE-412',
+        name: 'CipherSec Global',
+        industry: 'Cyber Defense',
+        caseType: 'Vulnerability Management',
+        vizType: 'Risk Matrix',
+        caseTitle: 'Zero-Day CVSS 9.8 Patching',
+        priority: 'Critical',
+        status: 'PATCHING',
+        engineer: 'H. Lindqvist',
+        sla: '45m',
+        accent: '#ff2a4b',
+        pos: [-6, 0, 2],
+        summary: 'Emergency mitigation rolling out across stepped perimeter firewalls following upstream OpenSSL advisory.',
+        updatedAt: '1m ago',
+        activity: [
+          { time: '14:27', actor: 'H. Lindqvist', note: '38/44 edge appliances patched with zero drop.' },
+          { time: '14:04', actor: 'Scanner', note: 'Critical exposure flagged on DMZ ring.' }
+        ]
+      },
+      {
+        id: 'helios-energy',
+        caseId: 'CASE-518',
+        name: 'Helios Energy',
+        industry: 'Smart Grid Energy',
+        caseType: 'Data Analytics',
+        vizType: 'Interactive Charts',
+        caseTitle: 'Real-Time Load Forecasting',
+        priority: 'Standard',
+        status: 'HEALTHY',
+        engineer: 'E. Brooks',
+        sla: '18h 00m',
+        accent: '#b026ff',
+        pos: [-20, 0, 14],
+        summary: 'Streaming ClickHouse telemetry matrix delivering sub-second regional power balance analytics.',
+        updatedAt: '14m ago',
+        activity: [
+          { time: '14:12', actor: 'E. Brooks', note: 'Reduced query p95 latency by 64%.' }
+        ]
+      },
+      {
+        id: 'quantum-labs',
+        caseId: 'CASE-620',
+        name: 'Quantum Labs',
+        industry: 'Quantum Computing',
+        caseType: 'Network Resilience',
+        vizType: 'Network Graph',
+        caseTitle: 'BGP Optical Failover Ring',
+        priority: 'High',
+        status: 'MITIGATING',
+        engineer: 'D. Kowalski',
+        sla: '3h 30m',
+        accent: '#00d4ff',
+        pos: [14, 0, 10],
+        summary: 'Twin cryogenic compute spires experiencing minor route jitter on secondary peering link; failover engaged.',
+        updatedAt: '4m ago',
+        activity: [
+          { time: '14:24', actor: 'NetOps AI', note: 'Shifted 84% traffic to redundant optical ring.' }
+        ]
+      },
+      {
+        id: 'veloce-logistics',
+        caseId: 'CASE-707',
+        name: 'Veloce Logistics',
+        industry: 'Autonomous Freight',
+        caseType: 'Backup & Recovery',
+        vizType: 'Recovery Timeline',
+        caseTitle: 'Immutable Cold Vault DR',
+        priority: 'High',
+        status: 'TESTING',
+        engineer: 'P. Alvarez',
+        sla: '6h 00m',
+        accent: '#ff9d2e',
+        pos: [-36, 0, 8],
+        summary: 'Quarterly autonomous dispatch disaster recovery drill confirming sub-15-minute RPO restoration.',
+        updatedAt: '11m ago',
+        activity: [
+          { time: '14:16', actor: 'P. Alvarez', note: 'Vault snapshot cryptographic checksum passed.' }
+        ]
+      },
+      {
+        id: 'synthia-ai',
+        caseId: 'CASE-815',
+        name: 'Synthia AI',
+        industry: 'Generative AI',
+        caseType: 'AI Implementation',
+        vizType: 'AI Workflow Diagram',
+        caseTitle: 'RAG Copilot Inference Scale',
+        priority: 'Standard',
+        status: 'DEPLOYING',
+        engineer: 'L. Kim',
+        sla: '16h 00m',
+        accent: '#b026ff',
+        pos: [28, 0, 14],
+        summary: 'Diagonal tensor cluster upgrade increasing RAG retrieval throughput to 14,000 tokens/sec.',
+        updatedAt: '6m ago',
+        activity: [
+          { time: '14:21', actor: 'L. Kim', note: 'Vector index quantized to FP8 with 98% recall.' }
+        ]
+      },
+      {
+        id: 'apex-cloud',
+        caseId: 'CASE-903',
+        name: 'Apex Cloud',
+        industry: 'Hyperscale Infra',
+        caseType: 'Application Modernization',
+        vizType: 'Architecture Map',
+        caseTitle: 'Event-Driven Core Refactor',
+        priority: 'Standard',
+        status: 'ACTIVE',
+        engineer: 'N. Ross',
+        sla: '36h 00m',
+        accent: '#00d4ff',
+        pos: [-10, 0, -24],
+        summary: 'Decomposing monolithic billing core into resilient Kafka-backed Go microservices.',
+        updatedAt: '19m ago',
+        activity: [
+          { time: '14:05', actor: 'N. Ross', note: 'Canary gateway now routing 45% live traffic.' }
+        ]
+      },
+      {
+        id: 'kronos-bio',
+        caseId: 'CASE-998',
+        name: 'Kronos Bio',
+        industry: 'Biotech & Genomics',
+        caseType: 'Identity Management',
+        vizType: 'Access Relationship Graph',
+        caseTitle: 'Zero-Standing IAM Rollout',
+        priority: 'Critical',
+        status: 'ENFORCED',
+        engineer: 'K. Sato',
+        sla: '2h 00m',
+        accent: '#00d4ff',
+        pos: [18, 0, -26],
+        summary: 'Enforcing hardware FIDO2 keys and just-in-time privilege elevation for genomic pipeline admins.',
+        updatedAt: '3m ago',
+        activity: [
+          { time: '14:25', actor: 'K. Sato', note: 'Revoked 19 stale service account tokens.' }
+        ]
+      }
+    ];
+
+    const PRIORITY_COLORS = {
+      Critical: '#ff2a4b',
+      High: '#b026ff',
+      Standard: '#00d4ff'
+    };
+
+    /*************************************************************************
+     * 2. STATE & PROCEDURAL WINDOW TEXTURE GENERATOR
+     *************************************************************************/
+    let selectedClient = null;
+    let activePriority = 'ALL';
+    let labelsVisible = true;
+    let autoSpin = false;
+    let camAnim = null;
+
+    const buildingMeshes = []; // clickable meshes with userData.clientId
+    const droneObjects = [];   // orbiting data markers
+    const labelMap = new Map();
+    const animatedTextures = []; // for Apex Cloud pulsing windows
+
+    function createWindowTexture(options = {}) {
+      const {
+        bg = '#070a1b',
+        cols = 14,
+        rows = 32,
+        colors = ['#00d4ff', '#66e0ff', '#b026ff', '#ff007f', '#ffffff'],
+        density = 0.62,
+        warmBase = false
+      } = options;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const cellW = canvas.width / cols;
+      const cellH = canvas.height / rows;
+
+      for (let r = 0; r < rows; r++) {
+        const isBase = warmBase && r > rows * 0.78;
+        for (let c = 0; c < cols; c++) {
+          if (Math.random() < density) {
+            let color;
+            if (isBase && Math.random() < 0.75) {
+              color = Math.random() < 0.5 ? '#ff9d2e' : '#ff2a4b';
+            } else {
+              color = colors[Math.floor(Math.random() * colors.length)];
+            }
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.45 + Math.random() * 0.55;
+            ctx.fillRect(c * cellW + 2, r * cellH + 3, cellW - 4, cellH - 6);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return { tex, canvas, ctx };
+    }
+
+    function createBeacon(parent, x, y, z, color = 0xff2a4b) {
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 10, 10),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      bulb.position.set(x, y, z);
+      parent.add(bulb);
+      return bulb;
+    }
+
+    /*************************************************************************
+     * 3. THREE.JS SCENE, LIGHTING & REFLECTIVE WET-STREET GROUND
+     *************************************************************************/
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x030411);
+    scene.fog = new THREE.FogExp2(0x030411, 0.0082);
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 420);
+    camera.position.set(0, 42, 92);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    controls.minDistance = 16;
+    controls.maxDistance = 175;
+    controls.target.set(0, 14, -4);
+    controls.addEventListener('start', () => { camAnim = null; });
+
+    // Rich midnight neon skyline lighting
+    scene.add(new THREE.AmbientLight(0x1f2854, 1.1));
+
+    const cyanLight = new THREE.PointLight(0x00d4ff, 2.2, 160);
+    cyanLight.position.set(-20, 48, 30);
+    scene.add(cyanLight);
+
+    const magentaLight = new THREE.PointLight(0xff007f, 2.0, 150);
+    magentaLight.position.set(32, 34, -10);
+    scene.add(magentaLight);
+
+    const purpleLight = new THREE.DirectionalLight(0xb026ff, 0.9);
+    purpleLight.position.set(-50, 60, -40);
+    scene.add(purpleLight);
+
+    // Reflective dark wet-street grid plane
+    const wetGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(340, 340),
+      new THREE.MeshStandardMaterial({
+        color: 0x050716,
+        roughness: 0.18,
+        metalness: 0.85
+      })
+    );
+    wetGround.rotation.x = -Math.PI / 2;
+    scene.add(wetGround);
+
+    const grid = new THREE.GridHelper(280, 70, 0x00d4ff, 0x1e1345);
+    grid.position.y = 0.04;
+    grid.material.opacity = 0.28;
+    grid.material.transparent = true;
+    scene.add(grid);
+
+    // Subtle neon ground light pools
+    [
+      { x: -18, z: 8, c: 0xff007f, s: 24 },
+      { x: 16, z: -12, c: 0x00d4ff, s: 28 },
+      { x: -6, z: 2, c: 0xff2a4b, s: 18 },
+      { x: -34, z: 8, c: 0xff9d2e, s: 16 }
+    ].forEach(p => {
+      const pool = new THREE.Mesh(
+        new THREE.CircleGeometry(p.s, 32),
+        new THREE.MeshBasicMaterial({ color: p.c, transparent: true, opacity: 0.08, depthWrite: false })
+      );
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(p.x, 0.06, p.z);
+      scene.add(pool);
+    });
+
+    // Ambient background silhouette skyline blocks for city density
+    const bgMat = new THREE.MeshStandardMaterial({ color: 0x06081a, roughness: 0.6, metalness: 0.5 });
+    for (let i = 0; i < 48; i++) {
+      const ang = (i / 48) * Math.PI * 2;
+      const rad = 54 + Math.random() * 44;
+      const h = 8 + Math.random() * 26;
+      const w = 3.5 + Math.random() * 5;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bgMat);
+      mesh.position.set(Math.cos(ang) * rad, h / 2, Math.sin(ang) * rad);
+      scene.add(mesh);
+    }
+
+    /*************************************************************************
+     * 4. BUILD THE 10 DETAILED ELECTRIC CLIENT SKYSCRAPERS
+     *************************************************************************/
+    const labelsLayer = document.getElementById('labels-layer');
+    const beacons = [];
+
+    function registerClickable(group, clientId) {
+      group.traverse(obj => {
+        if (obj.isMesh) {
+          obj.userData.clientId = clientId;
+          buildingMeshes.push(obj);
+        }
+      });
+    }
+
+    function createBuildingById(c) {
+      const g = new THREE.Group();
+      g.position.set(c.pos[0], c.pos[1], c.pos[2]);
+      let height = 30;
+
+      if (c.id === 'aether-systems') {
+        // Tower with brilliantly glowing white-blue tapered crown cap
+        height = 46;
+        const { tex } = createWindowTexture({ colors: ['#00d4ff', '#8be9ff', '#3a86ff'], cols: 12, rows: 34 });
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(8.5, 36, 8.5),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0077cc, emissiveMap: tex, emissiveIntensity: 1.0, roughness: 0.25, metalness: 0.8 })
+        );
+        body.position.y = 18;
+        g.add(body);
+
+        const crown = new THREE.Mesh(
+          new THREE.CylinderGeometry(3.2, 5.9, 9.5, 4),
+          new THREE.MeshBasicMaterial({ color: 0xe8fbff })
+        );
+        crown.rotation.y = Math.PI / 4;
+        crown.position.y = 40.7;
+        g.add(crown);
+        beacons.push(createBeacon(g, 0, 46.2, 0, 0x00d4ff));
+      } else if (c.id === 'novacore-financial') {
+        // Tall dark glass tower with vertical glowing cyan/blue LED strips
+        height = 48;
+        const { tex } = createWindowTexture({ colors: ['#00d4ff', '#1e40af', '#7dd3fc'], density: 0.36 });
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(8.2, 44, 7.6),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0066aa, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.15, metalness: 0.9 })
+        );
+        body.position.y = 22;
+        g.add(body);
+
+        const stripMat = new THREE.MeshBasicMaterial({ color: 0x00d4ff });
+        for (let i = -2; i <= 2; i++) {
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 44.5, 0.22), stripMat);
+          strip.position.set(i * 1.4, 22.2, 3.85);
+          g.add(strip);
+          const stripBack = strip.clone();
+          stripBack.position.z = -3.85;
+          g.add(stripBack);
+        }
+        beacons.push(createBeacon(g, -3, 46, 0, 0xff2a4b));
+        beacons.push(createBeacon(g, 3, 46, 0, 0xff2a4b));
+      } else if (c.id === 'horizon-dynamics') {
+        // Iconic triple-tower structure connected at top by illuminated curved skypark bridge
+        height = 38;
+        const { tex } = createWindowTexture({ colors: ['#ff007f', '#b026ff', '#ffe0f0', '#00d4ff'], cols: 8, rows: 28 });
+        const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0x991166, emissiveMap: tex, emissiveIntensity: 0.95, roughness: 0.25, metalness: 0.78 });
+        [-5.2, 0, 5.2].forEach(ox => {
+          const t = new THREE.Mesh(new THREE.BoxGeometry(3.4, 33, 5.2), mat);
+          t.position.set(ox, 16.5, 0);
+          g.add(t);
+        });
+        const bridge = new THREE.Mesh(
+          new THREE.BoxGeometry(19.5, 2.2, 6.2),
+          new THREE.MeshBasicMaterial({ color: 0xff2e93 })
+        );
+        bridge.position.set(0, 34.2, 0);
+        g.add(bridge);
+        const bridgeTop = new THREE.Mesh(
+          new THREE.BoxGeometry(18.5, 0.5, 5.4),
+          new THREE.MeshBasicMaterial({ color: 0xe0f7ff })
+        );
+        bridgeTop.position.set(0, 35.5, 0);
+        g.add(bridgeTop);
+        beacons.push(createBeacon(g, -8.8, 36.2, 0, 0xff2a4b));
+        beacons.push(createBeacon(g, 8.8, 36.2, 0, 0xff2a4b));
+      } else if (c.id === 'ciphersec-global') {
+        // Obsidian stepped monolith with pulsing crimson beacons & magenta trim
+        height = 42;
+        const { tex } = createWindowTexture({ bg: '#050510', colors: ['#ff2a4b', '#ff007f', '#00d4ff'], density: 0.34 });
+        const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0x550022, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.25, metalness: 0.85 });
+        const s1 = new THREE.Mesh(new THREE.BoxGeometry(9.5, 24, 9.5), mat); s1.position.y = 12; g.add(s1);
+        const s2 = new THREE.Mesh(new THREE.BoxGeometry(7.2, 12, 7.2), mat); s2.position.y = 30; g.add(s2);
+        const s3 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 6, 4.6), mat); s3.position.y = 39; g.add(s3);
+
+        const trimMat = new THREE.LineBasicMaterial({ color: 0xff007f });
+        [s1, s2, s3].forEach(seg => {
+          seg.add(new THREE.LineSegments(new THREE.EdgesGeometry(seg.geometry), trimMat));
+        });
+        beacons.push(createBeacon(g, -1.8, 43, -1.8, 0xff2a4b));
+        beacons.push(createBeacon(g, 1.8, 43, 1.8, 0xff2a4b));
+      } else if (c.id === 'helios-energy') {
+        // Wide illuminated mid-rise with magenta and electric purple glowing window matrices
+        height = 24;
+        const { tex } = createWindowTexture({ colors: ['#ff007f', '#b026ff', '#d946ef', '#ffffff'], cols: 18, rows: 18, density: 0.72 });
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(12.5, 21, 9.5),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0x8a11cc, emissiveMap: tex, emissiveIntensity: 1.0, roughness: 0.25, metalness: 0.75 })
+        );
+        body.position.y = 10.5;
+        g.add(body);
+        const band = new THREE.Mesh(new THREE.BoxGeometry(12.9, 0.9, 9.9), new THREE.MeshBasicMaterial({ color: 0xff007f }));
+        band.position.y = 21.1;
+        g.add(band);
+        beacons.push(createBeacon(g, 0, 22.8, 0, 0xff2a4b));
+      } else if (c.id === 'quantum-labs') {
+        // Twin cylindrical-inspired spires with glowing horizontal data rings & red spire tips
+        height = 40;
+        const { tex } = createWindowTexture({ colors: ['#00d4ff', '#7dd3fc', '#b026ff'], cols: 10, rows: 26 });
+        const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0x005599, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.85 });
+        [-3.1, 3.1].forEach(ox => {
+          const spire = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.7, 32, 12), mat);
+          spire.position.set(ox, 16, 0);
+          g.add(spire);
+          for (let ry = 10; ry <= 30; ry += 6.5) {
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.16, 8, 24), new THREE.MeshBasicMaterial({ color: 0x00d4ff }));
+            ring.rotation.x = Math.PI / 2;
+            ring.position.set(ox, ry, 0);
+            g.add(ring);
+          }
+          const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.35, 7, 8), new THREE.MeshBasicMaterial({ color: 0x60a5fa }));
+          tip.position.set(ox, 35.5, 0);
+          g.add(tip);
+          beacons.push(createBeacon(g, ox, 39.2, 0, 0xff2a4b));
+        });
+      } else if (c.id === 'veloce-logistics') {
+        // Layered neo-brutalist megastructure with glowing amber/red lower bays & blue upper decks
+        height = 28;
+        const { tex } = createWindowTexture({ colors: ['#00d4ff', '#38bdf8', '#ff9d2e', '#ff2a4b'], warmBase: true, density: 0.68 });
+        const lower = new THREE.Mesh(
+          new THREE.BoxGeometry(11.5, 11, 10.5),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0xaa3300, emissiveMap: tex, emissiveIntensity: 0.85 })
+        );
+        lower.position.y = 5.5;
+        g.add(lower);
+        const upper = new THREE.Mesh(
+          new THREE.BoxGeometry(8.5, 14, 8.2),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0055aa, emissiveMap: tex, emissiveIntensity: 0.85 })
+        );
+        upper.position.y = 18;
+        g.add(upper);
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.7, 8.9), new THREE.MeshBasicMaterial({ color: 0xff9d2e }));
+        deck.position.y = 11.1;
+        g.add(deck);
+        beacons.push(createBeacon(g, 0, 26.2, 0, 0xff2a4b));
+      } else if (c.id === 'synthia-ai') {
+        // Slanted futuristic skyscraper with glowing purple/cyan diagonal neon bands
+        height = 36;
+        const { tex } = createWindowTexture({ colors: ['#b026ff', '#00d4ff', '#ff007f'], cols: 10, rows: 28 });
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(8.0, 32, 8.0),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0x6611aa, emissiveMap: tex, emissiveIntensity: 0.95 })
+        );
+        body.position.y = 16;
+        g.add(body);
+        for (let i = 0; i < 4; i++) {
+          const band = new THREE.Mesh(
+            new THREE.BoxGeometry(8.4, 0.55, 8.4),
+            new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0x00d4ff : 0xb026ff })
+          );
+          band.position.y = 8 + i * 7;
+          band.rotation.z = 0.22;
+          g.add(band);
+        }
+        beacons.push(createBeacon(g, 0, 33.8, 0, 0xb026ff));
+      } else if (c.id === 'apex-cloud') {
+        // High-density server-tower with animated pulsing procedural canvas window texture
+        height = 37;
+        const texObj = createWindowTexture({ colors: ['#00d4ff', '#22d3ee', '#b026ff', '#ffffff'], cols: 16, rows: 36, density: 0.78 });
+        animatedTextures.push(texObj);
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(8.4, 34, 8.4),
+          new THREE.MeshStandardMaterial({ map: texObj.tex, emissive: 0x0099cc, emissiveMap: texObj.tex, emissiveIntensity: 1.05 })
+        );
+        body.position.y = 17;
+        g.add(body);
+        beacons.push(createBeacon(g, 0, 35.4, 0, 0xff2a4b));
+      } else {
+        // Kronos Bio: sleek angled tower with glowing cyan atrium core & red aviation beacons
+        height = 39;
+        const { tex } = createWindowTexture({ colors: ['#00d4ff', '#7dd3fc', '#ffffff'], cols: 10, rows: 26, density: 0.52 });
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(7.6, 36, 7.6),
+          new THREE.MeshStandardMaterial({ map: tex, emissive: 0x004477, emissiveMap: tex, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.85 })
+        );
+        body.position.y = 18;
+        g.add(body);
+        const atrium = new THREE.Mesh(
+          new THREE.BoxGeometry(1.8, 30, 7.9),
+          new THREE.MeshBasicMaterial({ color: 0x00d4ff, transparent: true, opacity: 0.85 })
+        );
+        atrium.position.y = 16;
+        g.add(atrium);
+        beacons.push(createBeacon(g, -3.2, 37.2, 0, 0xff2a4b));
+        beacons.push(createBeacon(g, 3.2, 37.2, 0, 0xff2a4b));
+      }
+
+      registerClickable(g, c.id);
+      scene.add(g);
+
+      // Orbiting priority-coded drone marker
+      const pColor = new THREE.Color(PRIORITY_COLORS[c.priority]);
+      const dGroup = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.MeshStandardMaterial({ color: pColor, emissive: pColor, emissiveIntensity: 1.5 })
+      );
+      dGroup.add(core);
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(1.45, 0.08, 8, 24),
+        new THREE.MeshBasicMaterial({ color: pColor })
+      );
+      halo.rotation.x = Math.PI / 2;
+      dGroup.add(halo);
+      const hit = new THREE.Mesh(new THREE.SphereGeometry(2.5, 10, 10), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.userData.clientId = c.id;
+      dGroup.add(hit);
+      buildingMeshes.push(hit);
+      scene.add(dGroup);
+
+      droneObjects.push({
+        group: dGroup,
+        core,
+        halo,
+        client: c,
+        center: new THREE.Vector3(c.pos[0], 0, c.pos[2]),
+        orbitRadius: 8.4,
+        orbitY: height + 3.2,
+        speed: c.priority === 'Critical' ? 0.7 : 0.42,
+        angle: Math.random() * Math.PI * 2,
+        phase: Math.random() * Math.PI * 2
+      });
+
+      // Holographic HTML Label
+      const el = document.createElement('div');
+      el.className = 'tower-label';
+      el.innerHTML = `
+        <div class="label-pill flex items-center gap-1.5" style="border-color:${PRIORITY_COLORS[c.priority]}88;">
+          <span class="w-1.5 h-1.5 rounded-full" style="background:${PRIORITY_COLORS[c.priority]}; box-shadow:0 0 8px ${PRIORITY_COLORS[c.priority]};"></span>
+          <span class="text-white font-semibold">${c.name}</span>
+        </div>`;
+      el.addEventListener('click', () => openClient(c.id));
+      labelsLayer.appendChild(el);
+      labelMap.set(c.id, { el, anchor: new THREE.Vector3(c.pos[0], height + 6.5, c.pos[2]), client: c });
+    }
+
+    CLIENTS.forEach(createBuildingById);
+
+    /*************************************************************************
+     * 5. FLYING LIGHT-TRAFFIC STREAMS BETWEEN TOWERS
+     *************************************************************************/
+    const trafficParticles = [];
+    for (let i = 0; i < 36; i++) {
+      const color = i % 3 === 0 ? 0x00d4ff : i % 3 === 1 ? 0xff007f : 0xff2a4b;
+      const stream = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.14, 3.2),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      const axis = i % 2 === 0 ? 'x' : 'z';
+      const lane = (Math.random() - 0.5) * 68;
+      const alt = 4 + Math.random() * 28;
+      const speed = (18 + Math.random() * 24) * (Math.random() < 0.5 ? 1 : -1);
+      if (axis === 'x') {
+        stream.rotation.y = Math.PI / 2;
+        stream.position.set((Math.random() - 0.5) * 120, alt, lane);
+      } else {
+        stream.position.set(lane, alt, (Math.random() - 0.5) * 120);
+      }
+      scene.add(stream);
+      trafficParticles.push({ mesh: stream, axis, speed });
+    }
+
+    /*************************************************************************
+     * 6. RAYCASTING (HOVER & CLICK BUILDING OR DRONE)
+     *************************************************************************/
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const tooltip = document.getElementById('skyline-tooltip');
+    let hoveredClientId = null;
+
+    window.addEventListener('pointermove', (e) => {
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(buildingMeshes, false);
+      if (hits.length > 0) {
+        const cid = hits[0].object.userData.clientId;
+        const c = CLIENTS.find(x => x.id === cid);
+        if (c && (activePriority === 'ALL' || c.priority === activePriority)) {
+          hoveredClientId = cid;
+          document.body.style.cursor = 'pointer';
+          document.getElementById('tt-case-id').textContent = c.caseId;
+          document.getElementById('tt-client').textContent = c.name;
+          document.getElementById('tt-case-title').textContent = c.caseTitle;
+          document.getElementById('tt-industry').textContent = c.industry;
+          const p = document.getElementById('tt-priority');
+          p.textContent = c.priority;
+          p.style.color = PRIORITY_COLORS[c.priority];
+          p.style.background = PRIORITY_COLORS[c.priority] + '22';
+          p.style.border = `1px solid ${PRIORITY_COLORS[c.priority]}66`;
+          tooltip.style.left = `${e.clientX}px`;
+          tooltip.style.top = `${e.clientY}px`;
+          tooltip.classList.add('visible');
+          return;
+        }
+      }
+      hoveredClientId = null;
+      document.body.style.cursor = 'default';
+      tooltip.classList.remove('visible');
+    });
+
+    renderer.domElement.addEventListener('click', () => {
+      if (hoveredClientId) openClient(hoveredClientId);
+    });
+
+    /*************************************************************************
+     * 7. NAVIGATION, BREADCRUMBS & DRAWER
+     *************************************************************************/
+    function flyCameraTo(targetPos, offset) {
+      camAnim = {
+        startPos: camera.position.clone(),
+        endPos: targetPos.clone().add(offset),
+        startTarget: controls.target.clone(),
+        endTarget: targetPos.clone(),
+        progress: 0
+      };
+    }
+
+    function navigateHome() {
+      selectedClient = null;
+      document.getElementById('case-drawer').classList.remove('open');
+      flyCameraTo(new THREE.Vector3(0, 14, -4), new THREE.Vector3(0, 28, 96));
+      updateBreadcrumbs();
+    }
+
+    function openClient(clientId) {
+      closeAllDropdowns();
+      const c = CLIENTS.find(x => x.id === clientId);
+      if (!c) return;
+      selectedClient = c;
+      flyCameraTo(new THREE.Vector3(c.pos[0], 13, c.pos[2]), new THREE.Vector3(11, 9, 17));
+      populateDrawer(c);
+      document.getElementById('case-drawer').classList.add('open');
+      updateBreadcrumbs();
+    }
+
+    function updateBreadcrumbs() {
+      const bc = document.getElementById('breadcrumbs');
+      const backBtn = document.getElementById('btn-back');
+      let html = `<button onclick="navigateHome()" class="${!selectedClient ? 'text-[#00d4ff] font-semibold' : 'hover:text-white'}">City Skyline</button>`;
+      if (selectedClient) {
+        html += `<span class="text-white/30">&gt;</span><span class="text-white font-semibold">${selectedClient.name}</span>`;
+        html += `<span class="text-white/30">&gt;</span><span class="text-[#00d4ff] truncate max-w-[140px]">${selectedClient.caseTitle}</span>`;
+        backBtn.classList.remove('hidden');
+        backBtn.classList.add('flex');
+      } else {
+        backBtn.classList.add('hidden');
+        backBtn.classList.remove('flex');
+      }
+      bc.innerHTML = html;
+    }
+
+    ['btn-home', 'btn-back', 'btn-drawer-back', 'btn-close-drawer'].forEach(id => {
+      document.getElementById(id).addEventListener('click', navigateHome);
+    });
+
+    function populateDrawer(c) {
+      document.getElementById('dr-case-id').textContent = c.caseId;
+      document.getElementById('dr-client-name').textContent = c.name;
+      document.getElementById('dr-case-title').textContent = c.caseTitle;
+      document.getElementById('dr-status').textContent = c.status;
+      document.getElementById('dr-industry').textContent = c.industry;
+      document.getElementById('dr-engineer').textContent = c.engineer;
+      document.getElementById('dr-sla').textContent = c.sla;
+      document.getElementById('dr-case-type').textContent = c.caseType || 'Not specified';
+      document.getElementById('dr-summary').textContent = c.summary || 'No technical summary has been provided for this case.';
+      document.getElementById('dr-updated').textContent = c.updatedAt || 'No recent update';
+      document.getElementById('dr-viz-title').textContent = c.vizType || 'CASE OVERVIEW';
+      document.getElementById('dr-location').textContent = [c.city, c.region].filter(Boolean).join(', ') || 'Not specified';
+      document.getElementById('dr-team').textContent = c.team || 'Not assigned';
+      document.getElementById('dr-opened').textContent = c.openedAt || 'Not specified';
+      document.getElementById('dr-age').textContent = Number.isFinite(Number(c.ageDays)) ? `${c.ageDays} days` : 'Not specified';
+      document.getElementById('dr-value').textContent = Number.isFinite(Number(c.value)) ? new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(Number(c.value)) : 'Not specified';
+      document.getElementById('dr-next-action').textContent = c.nextAction || 'Review the latest case update and agree on the next milestone.';
+      document.getElementById('dr-milestones').innerHTML = (Array.isArray(c.milestones) && c.milestones.length ? c.milestones : []).map(m => `
+        <div class="flex items-center gap-2 text-[10px]">
+          <span class="w-4 h-4 rounded-full flex items-center justify-center ${m.done ? 'bg-emerald-400/15 text-emerald-300' : 'bg-white/5 text-[#8a95b5]'}">${m.done ? '✓' : '·'}</span>
+          <span class="${m.done ? 'text-[#cfd8f3]' : 'text-[#8a95b5]'}">${m.label}</span>
+          <span class="ml-auto text-[8px] uppercase tracking-wider ${m.done ? 'text-emerald-300' : 'text-[#8a95b5]'}">${m.done ? 'Complete' : 'Pending'}</span>
+        </div>`).join('') || '<div class="text-[10px] text-[#8a95b5]">No milestones recorded.</div>';
+
+      const pEl = document.getElementById('dr-priority');
+      pEl.textContent = c.priority;
+      pEl.style.color = PRIORITY_COLORS[c.priority];
+      pEl.style.background = PRIORITY_COLORS[c.priority] + '22';
+      pEl.style.border = `1px solid ${PRIORITY_COLORS[c.priority]}66`;
+
+      document.getElementById('dr-activity').innerHTML = c.activity.map(a => `
+        <div class="relative text-[10px]">
+          <span class="absolute -left-[19px] top-1 w-2 h-2 rounded-full bg-[#00d4ff] border-2 border-[#030411]"></span>
+          <div class="flex items-center justify-between text-[#8a95b5]">
+            <span class="text-white font-semibold">${a.actor}</span>
+            <span>${a.time}</span>
+          </div>
+          <div class="text-[#cfd8f3] mt-0.5">${a.note}</div>
+        </div>
+      `).join('');
+
+      document.getElementById('dr-viz-container').innerHTML = renderViz(c.vizType);
+    }
+
+    function renderViz(type) {
+      switch (type) {
+        case 'Threat Map':
+          return `<svg viewBox="0 0 320 150" class="w-full h-full"><circle cx="160" cy="75" r="54" fill="none" stroke="#ff2a4b" stroke-opacity="0.25" stroke-dasharray="4 4"/><circle cx="160" cy="75" r="30" fill="none" stroke="#00d4ff" stroke-opacity="0.4"/><path d="M40 30 Q100 10 160 75" stroke="#ff2a4b" stroke-width="1.8" fill="none"/><path d="M275 40 Q215 35 160 75" stroke="#ff007f" stroke-width="1.6" fill="none"/><circle cx="160" cy="75" r="7" fill="#00d4ff" fill-opacity="0.3" stroke="#00d4ff" stroke-width="2"/><text x="160" y="142" fill="#8a95b5" font-size="9" text-anchor="middle">14 THREATS QUARANTINED AT CROWN EDGE</text></svg>`;
+        case 'Compliance Progress':
+          return `<div class="w-full px-5 space-y-3 text-[10px]"><div><div class="flex justify-between mb-1"><span>SOC 2 Type II</span><span class="text-[#00d4ff]">94%</span></div><div class="h-1.5 bg-white/10 rounded-full overflow-hidden"><div class="h-full bg-[#00d4ff]" style="width:94%"></div></div></div><div><div class="flex justify-between mb-1"><span>PCI-DSS 4.0</span><span class="text-[#b026ff]">89%</span></div><div class="h-1.5 bg-white/10 rounded-full overflow-hidden"><div class="h-full bg-[#b026ff]" style="width:89%"></div></div></div><div><div class="flex justify-between mb-1"><span>ISO 27001</span><span class="text-[#ff007f]">91%</span></div><div class="h-1.5 bg-white/10 rounded-full overflow-hidden"><div class="h-full bg-[#ff007f]" style="width:91%"></div></div></div></div>`;
+        case 'Infrastructure Topology':
+          return `<svg viewBox="0 0 320 150" class="w-full h-full"><rect x="20" y="55" width="66" height="36" rx="6" fill="#0f1535" stroke="#ff007f"/><text x="53" y="77" fill="#fff" font-size="8" text-anchor="middle">TOWER A</text><line x1="86" y1="73" x2="128" y2="73" stroke="#00d4ff" stroke-width="1.6" stroke-dasharray="4 3"/><rect x="128" y="45" width="72" height="56" rx="8" fill="#0f1535" stroke="#00d4ff"/><text x="164" y="77" fill="#00d4ff" font-size="8" text-anchor="middle">SKYPARK</text><line x1="200" y1="73" x2="236" y2="73" stroke="#00d4ff" stroke-width="1.6"/><rect x="236" y="55" width="66" height="36" rx="6" fill="#0f1535" stroke="#b026ff"/><text x="269" y="77" fill="#fff" font-size="8" text-anchor="middle">TOWER C</text></svg>`;
+        case 'Risk Matrix':
+          return `<div class="grid grid-cols-4 gap-1.5 w-full max-w-[260px] text-[9px] text-center"><div class="p-2.5 rounded bg-emerald-500/20 text-emerald-300">1.4</div><div class="p-2.5 rounded bg-[#00d4ff]/20 text-[#00d4ff]">3.9</div><div class="p-2.5 rounded bg-[#b026ff]/25 text-[#d8b4fe]">6.8</div><div class="p-2.5 rounded bg-[#ff2a4b]/35 text-[#ff2a4b] font-bold border border-[#ff2a4b]">9.8</div><div class="p-2.5 rounded bg-emerald-500/15 text-emerald-300">0.7</div><div class="p-2.5 rounded bg-[#00d4ff]/15 text-[#00d4ff]">2.8</div><div class="p-2.5 rounded bg-[#b026ff]/20 text-[#d8b4fe]">5.3</div><div class="p-2.5 rounded bg-[#ff2a4b]/25 text-[#ff2a4b]">8.2</div><div class="col-span-4 text-[9px] text-[#8a95b5] pt-1">38/44 APPLIANCES PATCHED</div></div>`;
+        case 'Interactive Charts':
+          return `<svg viewBox="0 0 320 150" class="w-full h-full"><polyline points="24,114 72,92 120,98 168,60 216,66 264,32 296,40" fill="none" stroke="#b026ff" stroke-width="2.4"/><polyline points="24,114 72,92 120,98 168,60 216,66 264,32 296,40 296,126 24,126" fill="#ff007f" fill-opacity="0.12"/><circle cx="264" cy="32" r="4" fill="#00d4ff"/><text x="160" y="142" fill="#8a95b5" font-size="9" text-anchor="middle">FORECAST ACCURACY: 98.2% · -64% LATENCY</text></svg>`;
+        case 'Network Graph':
+          return `<svg viewBox="0 0 320 150" class="w-full h-full"><line x1="60" y1="75" x2="160" y2="30" stroke="#00d4ff" stroke-width="1.6"/><line x1="60" y1="75" x2="160" y2="120" stroke="#ff2a4b" stroke-width="1.6" stroke-dasharray="4 3"/><line x1="160" y1="30" x2="260" y2="75" stroke="#00d4ff" stroke-width="1.6"/><line x1="160" y1="120" x2="260" y2="75" stroke="#b026ff" stroke-width="1.6"/><circle cx="60" cy="75" r="10" fill="#0f1535" stroke="#00d4ff" stroke-width="2"/><circle cx="160" cy="30" r="10" fill="#0f1535" stroke="#00d4ff" stroke-width="2"/><circle cx="160" cy="120" r="10" fill="#0f1535" stroke="#ff2a4b" stroke-width="2"/><circle cx="260" cy="75" r="10" fill="#0f1535" stroke="#b026ff" stroke-width="2"/></svg>`;
+        case 'Recovery Timeline':
+          return `<div class="w-full px-5"><div class="relative flex items-center justify-between py-6"><div class="absolute left-0 right-0 h-0.5 bg-white/15"></div><div class="absolute left-0 w-3/4 h-0.5 bg-[#ff9d2e]"></div><div class="relative z-10 flex flex-col items-center gap-1"><span class="w-3 h-3 rounded-full bg-[#ff9d2e]"></span><span class="text-[8px] text-[#8a95b5]">T+0m</span></div><div class="relative z-10 flex flex-col items-center gap-1"><span class="w-3 h-3 rounded-full bg-[#00d4ff]"></span><span class="text-[8px] text-[#8a95b5]">T+5m</span></div><div class="relative z-10 flex flex-col items-center gap-1"><span class="w-3 h-3 rounded-full bg-[#b026ff]"></span><span class="text-[8px] text-[#8a95b5]">T+11m</span></div><div class="relative z-10 flex flex-col items-center gap-1"><span class="w-3 h-3 rounded-full bg-white/25"></span><span class="text-[8px] text-[#8a95b5]">RPO 15m</span></div></div><div class="text-center text-[9px] text-emerald-400">Cold Vault Snapshot Checksum Valid</div></div>`;
+        case 'AI Workflow Diagram':
+          return `<svg viewBox="0 0 320 150" class="w-full h-full"><rect x="14" y="52" width="58" height="44" rx="6" fill="#0f1535" stroke="#00d4ff"/><text x="43" y="77" fill="#fff" font-size="8" text-anchor="middle">INGEST</text><line x1="72" y1="74" x2="94" y2="74" stroke="#b026ff" stroke-width="2"/><rect x="94" y="52" width="60" height="44" rx="6" fill="#0f1535" stroke="#b026ff"/><text x="124" y="77" fill="#fff" font-size="8" text-anchor="middle">VECTOR</text><line x1="154" y1="74" x2="176" y2="74" stroke="#ff007f" stroke-width="2"/><rect x="176" y="52" width="60" height="44" rx="6" fill="#0f1535" stroke="#ff007f"/><text x="206" y="77" fill="#fff" font-size="8" text-anchor="middle">LLM FP8</text><line x1="236" y1="74" x2="256" y2="74" stroke="#00d4ff" stroke-width="2"/><rect x="256" y="52" width="52" height="44" rx="6" fill="#0f1535" stroke="#00d4ff"/><text x="282" y="77" fill="#00d4ff" font-size="8" text-anchor="middle">API</text></svg>`;
+        case 'Architecture Map':
+          return `<svg viewBox="0 0 320 150" class="w-full h-full"><rect x="20" y="34" width="76" height="82" rx="6" fill="#0f1535" stroke="#ff2a4b" stroke-dasharray="4 2"/><text x="58" y="78" fill="#8a95b5" font-size="8" text-anchor="middle">LEGACY</text><line x1="96" y1="75" x2="138" y2="75" stroke="#00d4ff" stroke-width="1.8"/><rect x="138" y="24" width="70" height="26" rx="5" fill="#0f1535" stroke="#00d4ff"/><text x="173" y="40" fill="#00d4ff" font-size="8" text-anchor="middle">AUTH</text><rect x="138" y="62" width="70" height="26" rx="5" fill="#0f1535" stroke="#b026ff"/><text x="173" y="78" fill="#d8b4fe" font-size="8" text-anchor="middle">BILLING</text><rect x="138" y="100" width="70" height="26" rx="5" fill="#0f1535" stroke="#00d4ff"/><text x="173" y="116" fill="#00d4ff" font-size="8" text-anchor="middle">EVENTS</text><rect x="234" y="45" width="66" height="60" rx="6" fill="#0f1535" stroke="#ff007f"/><text x="267" y="78" fill="#fff" font-size="8" text-anchor="middle">KAFKA</text></svg>`;
+        default: // Access Relationship Graph
+          return `<svg viewBox="0 0 320 150" class="w-full h-full"><circle cx="65" cy="75" r="14" fill="#0f1535" stroke="#00d4ff" stroke-width="2"/><text x="65" y="78" fill="#fff" font-size="8" text-anchor="middle">SSO</text><line x1="79" y1="70" x2="150" y2="38" stroke="#00d4ff"/><line x1="79" y1="80" x2="150" y2="112" stroke="#ff007f"/><rect x="150" y="24" width="66" height="28" rx="6" fill="#0f1535" stroke="#00d4ff"/><text x="183" y="42" fill="#eef3ff" font-size="8" text-anchor="middle">FIDO2</text><rect x="150" y="98" width="66" height="28" rx="6" fill="#0f1535" stroke="#ff007f"/><text x="183" y="116" fill="#eef3ff" font-size="8" text-anchor="middle">JIT IAM</text><line x1="216" y1="38" x2="262" y2="75" stroke="#00d4ff"/><line x1="216" y1="112" x2="262" y2="75" stroke="#ff007f"/><circle cx="272" cy="75" r="14" fill="#0f1535" stroke="#00d4ff" stroke-width="2"/><text x="272" y="78" fill="#00d4ff" font-size="8" text-anchor="middle">CORE</text></svg>`;
+      }
+    }
+
+    // Live Update Simulation
+    document.getElementById('btn-simulate-update').addEventListener('click', () => {
+      if (!selectedClient) return;
+      const now = new Date();
+      const timeStr = now.toTimeString().slice(0, 5);
+      selectedClient.updatedAt = 'Just now';
+      selectedClient.activity.unshift({
+        time: timeStr,
+        actor: 'Supabase Sync',
+        note: 'Live telemetry packet committed to PostgreSQL.'
+      });
+      populateDrawer(selectedClient);
+      document.getElementById('db-last-sync').textContent = now.toTimeString().split(' ')[0];
+      const dbBtn = document.getElementById('db-trigger-btn');
+      dbBtn.classList.remove('sync-flash');
+      void dbBtn.offsetWidth;
+      dbBtn.classList.add('sync-flash');
+    });
+
+    /*************************************************************************
+     * 8. DROPDOWNS, FILTERS & MODAL
+     *************************************************************************/
+    const wrappers = document.querySelectorAll('.dropdown-wrapper');
+    function closeAllDropdowns() { wrappers.forEach(w => w.classList.remove('open')); }
+
+    wrappers.forEach(w => {
+      w.querySelector('.dropdown-trigger').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = w.classList.contains('open');
+        closeAllDropdowns();
+        if (!isOpen) {
+          w.classList.add('open');
+          w.querySelectorAll('.dropdown-item').forEach((item, idx) => {
+            item.style.transitionDelay = `${idx * 24}ms`;
+          });
+        }
+      });
+    });
+    document.addEventListener('click', (e) => { if (!e.target.closest('.dropdown-wrapper')) closeAllDropdowns(); });
+
+    function renderClientDirectory(q = '') {
+      const list = document.getElementById('dd-clients-list');
+      const filtered = CLIENTS.filter(c =>
+        c.name.toLowerCase().includes(q.toLowerCase()) ||
+        c.caseId.toLowerCase().includes(q.toLowerCase()) ||
+        c.caseTitle.toLowerCase().includes(q.toLowerCase())
+      );
+      list.innerHTML = filtered.length
+        ? filtered.map(c => `
+          <button onclick="openClient('${c.id}')" class="dropdown-item w-full text-left px-3.5 py-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11px] font-medium text-white truncate">${c.name}</div>
+              <div class="text-[9px] text-[#8a95b5] truncate">${c.caseId} · ${c.caseTitle}</div>
+            </div>
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${PRIORITY_COLORS[c.priority]}; box-shadow:0 0 8px ${PRIORITY_COLORS[c.priority]};"></span>
+          </button>`).join('')
+        : `<div class="px-3.5 py-3 text-[11px] text-[#8a95b5]">No matching clients.</div>`;
+    }
+    renderClientDirectory();
+    document.getElementById('client-search-input').addEventListener('input', e => renderClientDirectory(e.target.value));
+
+    document.getElementById('count-all').textContent = CLIENTS.length;
+    document.getElementById('count-critical').textContent = CLIENTS.filter(c => c.priority === 'Critical').length;
+    document.getElementById('count-high').textContent = CLIENTS.filter(c => c.priority === 'High').length;
+    document.getElementById('count-standard').textContent = CLIENTS.filter(c => c.priority === 'Standard').length;
+
+    document.querySelectorAll('#dd-priority-menu button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activePriority = btn.dataset.priority;
+        document.getElementById('priority-filter-label').textContent = activePriority === 'ALL' ? 'Priority: All' : `Priority: ${activePriority}`;
+        droneObjects.forEach(d => {
+          d.group.visible = activePriority === 'ALL' || d.client.priority === activePriority;
+        });
+        closeAllDropdowns();
+      });
+    });
+
+    document.getElementById('btn-toggle-labels').addEventListener('click', e => {
+      labelsVisible = !labelsVisible;
+      e.target.textContent = `LABELS: ${labelsVisible ? 'ON' : 'OFF'}`;
+      labelsLayer.style.display = labelsVisible ? 'block' : 'none';
+    });
+
+    document.getElementById('btn-toggle-orbit').addEventListener('click', e => {
+      autoSpin = !autoSpin;
+      controls.autoRotate = autoSpin;
+      controls.autoRotateSpeed = 0.55;
+      e.target.textContent = `AUTO-SPIN: ${autoSpin ? 'ON' : 'OFF'}`;
+    });
+
+    const modal = document.getElementById('supabase-modal');
+    document.getElementById('btn-open-supabase-modal').addEventListener('click', () => { closeAllDropdowns(); modal.classList.add('open'); });
+    ['btn-close-modal', 'btn-cancel-modal', 'btn-save-supabase'].forEach(id => {
+      document.getElementById(id).addEventListener('click', () => modal.classList.remove('open'));
+    });
+
+    function tickDbClock() {
+      document.getElementById('db-last-sync').textContent = new Date().toTimeString().split(' ')[0];
+      document.getElementById('db-latency').textContent = `${16 + Math.floor(Math.random() * 14)}ms`;
+    }
+    tickDbClock();
+    setInterval(tickDbClock, 4500);
+
+    /*************************************************************************
+     * 9. ANIMATION LOOP & RESIZE
+     *************************************************************************/
+    const clock = new THREE.Clock();
+    const tempVec = new THREE.Vector3();
+    let texTimer = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      // Pulse rooftop aviation beacons
+      beacons.forEach((b, idx) => {
+        b.visible = Math.sin(elapsed * 3.8 + idx * 0.9) > -0.25;
+      });
+
+      // Animate Apex Cloud pulsing server windows
+      texTimer += dt;
+      if (texTimer > 0.45) {
+        texTimer = 0;
+        animatedTextures.forEach(({ tex, canvas, ctx }) => {
+          for (let k = 0; k < 18; k++) {
+            const x = Math.floor(Math.random() * 16) * (canvas.width / 16) + 2;
+            const y = Math.floor(Math.random() * 36) * (canvas.height / 36) + 3;
+            ctx.fillStyle = Math.random() < 0.2 ? '#070a1b' : (Math.random() < 0.65 ? '#00d4ff' : '#b026ff');
+            ctx.fillRect(x, y, canvas.width / 16 - 4, canvas.height / 36 - 6);
+          }
+          tex.needsUpdate = true;
+        });
+      }
+
+      // Orbit client drones
+      droneObjects.forEach(d => {
+        d.angle += dt * d.speed;
+        d.group.position.set(
+          d.center.x + Math.cos(d.angle) * d.orbitRadius,
+          d.orbitY + Math.sin(elapsed * 2.4 + d.phase) * 0.7,
+          d.center.z + Math.sin(d.angle) * d.orbitRadius
+        );
+        d.core.rotation.y += dt * 1.6;
+        d.halo.rotation.z += dt * 1.2;
+        if (d.client.priority === 'Critical') {
+          d.group.scale.setScalar(1 + Math.sin(elapsed * 5.2 + d.phase) * 0.16);
+        }
+      });
+
+      // Move flying light-traffic streams
+      trafficParticles.forEach(t => {
+        t.mesh.position[t.axis] += t.speed * dt;
+        if (t.mesh.position[t.axis] > 62) t.mesh.position[t.axis] = -62;
+        if (t.mesh.position[t.axis] < -62) t.mesh.position[t.axis] = 62;
+      });
+
+      // Smooth camera fly-to
+      if (camAnim) {
+        camAnim.progress = Math.min(camAnim.progress + dt * 1.35, 1);
+        const ease = 1 - Math.pow(1 - camAnim.progress, 3);
+        camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+        controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+        if (camAnim.progress >= 1) camAnim = null;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+
+      // Project holographic client labels
+      if (labelsVisible) {
+        labelMap.forEach(({ el, anchor, client }) => {
+          if (activePriority !== 'ALL' && client.priority !== activePriority) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            return;
+          }
+          tempVec.copy(anchor).project(camera);
+          if (tempVec.z > 1) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+          } else {
+            el.style.left = `${(tempVec.x * 0.5 + 0.5) * window.innerWidth}px`;
+            el.style.top = `${(-tempVec.y * 0.5 + 0.5) * window.innerHeight}px`;
+            el.style.opacity = '1';
+            el.style.pointerEvents = 'auto';
+          }
+        });
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = () => {
+      animate();
+    };
+  </script>
+
+<script id="neon-case-city-bridge">
+(function(){
+  function applyNeonCases(records){
+    if(!Array.isArray(records) || !Array.isArray(CLIENTS)) return;
+    const priorityMap={critical:'Critical',high:'High',medium:'Standard',low:'Standard'};
+    const typeToViz={
+      'Security Incident':'Threat Map','Cloud Migration':'Infrastructure Topology',
+      'Network Resilience':'Network Graph','AI Enablement':'AI Workflow',
+      'Data Platform':'Data Operations','Compliance Readiness':'Control Readiness',
+      'Identity & Access':'Access Relationships','Backup & Recovery':'Recovery Timeline',
+      'Application Modernization':'Application Architecture','Vulnerability Management':'Exposure Matrix'
+    };
+    records.slice(0,CLIENTS.length).forEach((r,i)=>{
+      const old=CLIENTS[i]; if(!old) return;
+      const p=String(r.severity||r.priority||'medium').toLowerCase();
+      const activity=Array.isArray(r.activity) ? r.activity.map(a=>({
+        time:a.time||a.created_at||'RECENT',
+        actor:a.actor||a.user||a.action||'Operations',
+        note:a.note||a.description||a.details||'Case activity recorded.'
+      })) : [];
+      const updated={
+        ...old,
+        caseId:r.caseNumber||r.caseId||r.id||old.caseId,
+        name:r.name||old.name,
+        industry:r.industry||old.industry,
+        city:r.city||old.city,
+        team:r.team||old.team,
+        caseType:r.caseType||old.caseType,
+        vizType:typeToViz[r.caseType]||old.vizType,
+        caseTitle:r.title||r.caseTitle||r.summary||old.caseTitle,
+        priority:priorityMap[p]||'Standard',
+        status:r.status||old.status,
+        engineer:r.owner||r.assignedTo||r.engineer||old.engineer,
+        sla:r.sla||old.sla,
+        summary:r.summary||r.description||old.summary,
+        openedAt:r.openedAt||old.openedAt,
+        ageDays:r.ageDays,
+        value:r.value,
+        nextAction:r.nextAction||old.nextAction,
+        milestones:Array.isArray(r.milestones)?r.milestones:old.milestones,
+        updatedAt:r.updatedAt||'Synced from case record',
+        activity:activity.length?activity:[{time:'NO ACTIVITY',actor:'Case record',note:'No activity events have been logged for this case yet.'}]
+      };
+      CLIENTS[i]=updated;
+      const label=labelMap.get(old.id);
+      if(label){
+        label.client=updated;
+        const name=label.el.querySelector('.label-pill span:last-child');
+        if(name) name.textContent=updated.name;
+      }
+      const drone=droneObjects[i];
+      if(drone) drone.client=updated;
+    });
+    const count=document.querySelector('#dd-clients button span:nth-child(2)');
+    if(count) count.textContent=`Client Directory (${Math.min(records.length,CLIENTS.length)} mapped)`;
+  }
+  window.addEventListener('message',event=>{
+    if(event.data && event.data.type==='NEON_CASE_CITY_CASES') applyNeonCases(event.data.cases);
+  });
+  if(window.parent!==window) window.parent.postMessage({type:'NEXUS_MAP_READY'},'*');
+})();
+</script>
+
+</body>
+</html>
