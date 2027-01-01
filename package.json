@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "concurrently \"npm run server\" \"npm run client\"",
     "server": "node server/index.js",
-    "client": "vite --host 0.0.0.0 --config client/vite.config.js client"
+    "client": "vite --host 0.0.0.0 --config client/vite.config.js client",
+    "build": "vite build --config client/vite.config.js client"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
