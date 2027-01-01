@@ -1,21 +1,9 @@
-import express from 'express';
-import cors from 'cors';
-import { createClient } from '@supabase/supabase-js';
-import seedClients from './data/clients.js';
+import app from './app.js';
 
-const app=express();app.use(cors());app.use(express.json());
-const PORT=process.env.PORT||4000;
-const supabaseUrl=process.env.SUPABASE_URL;const supabaseKey=process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.SUPABASE_ANON_KEY;
-const supabase=supabaseUrl&&supabaseKey?createClient(supabaseUrl,supabaseKey):null;
-let memoryCases=seedClients.map((client,index)=>enrich(client,index));let memoryActivity=[];
-function enrich(client,index){return {...client,caseNumber:`CASE-${String(2401+index).padStart(5,'0')}`,milestones:[{label:'Intake & discovery',done:true},{label:'Assessment',done:client.status!=='Open'},{label:'Remediation / delivery',done:client.status==='Resolved'||client.status==='Monitoring'},{label:'Validation & handoff',done:client.status==='Resolved'}],nextAction:client.status==='Resolved'?'Archive evidence and capture lessons learned':client.caseType==='Security Incident'?'Confirm containment checklist and stakeholder update':client.caseType==='Cloud Migration'?'Review migration wave and dependency map':'Review owner update and agree the next milestone'};}
-async function allCases(){if(!supabase)return memoryCases;let {data,error}=await supabase.from('case_records').select('data');if(error)throw error;if(!data?.length){const seeded=memoryCases.map(c=>({id:c.id,data:c,updated_at:new Date().toISOString()}));const result=await supabase.from('case_records').upsert(seeded);if(result.error)throw result.error;({data,error}=await supabase.from('case_records').select('data'));if(error)throw error;}return data.map(x=>x.data);}
-async function saveCase(record){if(!supabase){memoryCases=memoryCases.map(c=>c.id===record.id?record:c);return record;}const {error}=await supabase.from('case_records').upsert({id:record.id,data:record,updated_at:new Date().toISOString()});if(error)throw error;return record;}
-async function addActivity(id,action,details){const row={id:`ACT-${Date.now()}`,case_id:id,action,details,created_at:new Date().toISOString()};if(supabase){const {error}=await supabase.from('case_activity').insert(row);if(error)throw error;}else memoryActivity.push(row);return row;}
-async function activities(id){if(supabase){const {data,error}=await supabase.from('case_activity').select('*').eq('case_id',id).order('created_at',{ascending:false});if(error)throw error;return data||[];}return memoryActivity.filter(a=>a.case_id===id).reverse();}
-app.get('/api/health',(_req,res)=>res.json({ok:true,service:'Neon Case City API',mode:supabase?'supabase':'demo'}));
-app.get('/api/clients',async(req,res)=>{try{const {q,status,severity,type,industry}=req.query;let rows=await allCases();if(q){const term=String(q).toLowerCase();rows=rows.filter(c=>[c.id,c.name,c.caseNumber,c.city,c.industry,c.caseType].some(v=>String(v||'').toLowerCase().includes(term)));}if(status)rows=rows.filter(c=>c.status===status);if(severity)rows=rows.filter(c=>c.severity===severity);if(type)rows=rows.filter(c=>c.caseType===type);if(industry)rows=rows.filter(c=>c.industry===industry);res.json({total:rows.length,clients:await Promise.all(rows.map(async c=>({...c,activity:await activities(c.id)})))});}catch(e){res.status(500).json({error:e.message});}});
-app.get('/api/clients/:id',async(req,res)=>{try{const rows=await allCases();const client=rows.find(c=>c.id===req.params.id);if(!client)return res.status(404).json({error:'Client case not found'});res.json({...client,activity:await activities(client.id)});}catch(e){res.status(500).json({error:e.message});}});
-app.patch('/api/clients/:id',async(req,res)=>{try{const allowed=['severity','status','owner','summary'];const patch=Object.fromEntries(Object.entries(req.body||{}).filter(([k])=>allowed.includes(k)));if(!Object.keys(patch).length)return res.status(400).json({error:'No supported fields supplied'});if(patch.severity&&!['critical','high','medium','low'].includes(patch.severity))return res.status(400).json({error:'Invalid priority'});if(patch.status&&!['Open','In Progress','Monitoring','Resolved'].includes(patch.status))return res.status(400).json({error:'Invalid status'});const rows=await allCases();const existing=rows.find(c=>c.id===req.params.id);if(!existing)return res.status(404).json({error:'Client case not found'});const updated={...existing,...patch};await saveCase(updated);const action=patch.status?'Status changed':patch.severity?'Priority changed':'Case details updated';await addActivity(updated.id,action,Object.entries(patch).map(([k,v])=>`${k}: ${v}`).join(' · '));res.json({...updated,activity:await activities(updated.id)});}catch(e){res.status(500).json({error:e.message});}});
-app.get('/api/overview',async(_req,res)=>{try{const rows=await allCases();const countBy=key=>rows.reduce((a,c)=>{a[c[key]]=(a[c[key]]||0)+1;return a;},{});res.json({totalClients:rows.length,activeCases:rows.filter(c=>c.status!=='Resolved').length,resolvedCases:rows.filter(c=>c.status==='Resolved').length,criticalCases:rows.filter(c=>c.severity==='critical').length,avgAgeDays:Math.round(rows.reduce((n,c)=>n+(c.ageDays||0),0)/Math.max(rows.length,1)),byStatus:countBy('status'),bySeverity:countBy('severity'),byType:countBy('caseType'),byIndustry:countBy('industry')});}catch(e){res.status(500).json({error:e.message});}});
-app.listen(PORT,()=>console.log(`Neon Case City API running on http://localhost:${PORT} (${supabase?'Supabase':'demo mode'})`));
+const PORT = process.env.PORT || 4000;
+
+if (process.env.VERCEL !== '1') {
+  app.listen(PORT, () => {
+    console.log(`Neon Case City API running on http://localhost:${PORT}`);
+  });
+}
