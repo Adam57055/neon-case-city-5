@@ -46,3 +46,8 @@ The main City view now embeds the supplied `client/public/nexus-city-map.html` d
 ## Case-specific city drill-down (v3.2)
 
 Selecting a client tower now performs a closer cinematic camera move and opens a case dossier containing the record's actual case number, priority, status, industry, assigned engineer, case type, city, delivery team, opened date, age, engagement value, technical summary, next recommended action, milestones, and activity history. The map currently has ten physical client towers, so it maps the first ten case records returned by the API; the full client directory and case workspace continue to expose the complete record set. Fields not present in a record are labelled as not specified rather than invented. Activity is shown as empty when no events have been logged.
+
+
+## Demo mode
+
+The application runs in demo mode by default. It uses the bundled fictional client records for the 3D map, client directory, districts, case details, and analytics. Case edits made in the browser are temporary and reset when the page reloads. To intentionally enable the optional Supabase connection, set `DEMO_MODE=false` alongside the Supabase credentials. Never use demo records as real operational telemetry.
